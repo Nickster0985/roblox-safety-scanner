@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Roblox Bio Safety Scanner</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      padding: 16px;
+    }
+    h1 { font-size: 1.3rem; }
+    input, button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 1rem;
+    }
+    input { background: #1e293b; color: white; }
+    button {
+      background: #2563eb;
+      color: white;
+      font-weight: bold;
+    }
+    .box {
+      background: #020617;
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+    }
+    .warn { color: #fbbf24; }
+    .safe { color: #22c55e; }
+  </style>
+</head>
+<body>
+
+<h1>🛡️ Roblox Profile Safety Scanner</h1>
+
+<p>Enter a Roblox User ID (public data only)</p>
+
+<input id="userId" placeholder="Example: 123456789" />
+<button onclick="scan()">Scan Profile</button>
+
+<div id="output" class="box"></div>
+
+<script>
+const KEYWORDS = [
+  "18+",
+  "nsfw",
+  "condo",
+  "discord.gg",
+  "snapchat",
+  "telegram",
+  "dm me"
+];
+
+const CAESAR_SHIFTS = [1, 3, 5, 13];
+
+function looksLikeMorse(text) {
+  const morse = (text.match(/[.\-]/g) || []).length;
+  const total = text.replace(/\s/g, "").length;
+  if (!total) return false;
+  return morse / total > 0.3 && morse >= 6;
+}
+
+function caesarShift(str, shift) {
+  return str.replace(/[a-z]/gi, c => {
+    const base = c <= "Z" ? 65 : 97;
+    return String.fromCharCode(
+      ((c.charCodeAt(0) - base + shift) % 26) + base
+    );
+  });
+}
+
+function caesarLikelihood(text) {
+  let score = 0;
+  for (const shift of CAESAR_SHIFTS) {
+    const shifted = caesarShift(text, shift);
+    KEYWORDS.forEach(k => {
+      if (shifted.includes(k)) score++;
+    });
+  }
+  return score;
+}
+
+async function scan() {
+  const output = document.getElementById("output");
+  const userId = document.getElementById("userId").value.trim();
+
+  if (!userId) {
+    output.textContent = "Please enter a User ID.";
+    return;
+  }
+
+  output.textContent = "Scanning…";
+
+  try {
+    const res = await fetch(
+      `https://users.roblox.com/v1/users/${userId}`
+    );
+
+    if (!res.ok) throw new Error("User not found or blocked by browser");
+
+    const user = await res.json();
+
+    const text = (
+      user.name + " " +
+      user.displayName + " " +
+      (user.description || "")
+    ).toLowerCase();
+
+    const keywordHits = KEYWORDS.filter(k => text.includes(k));
+    const morseFlag = looksLikeMorse(text);
+    const caesarScore = caesarLikelihood(text);
+
+    let riskScore = keywordHits.length * 2;
+    if (morseFlag) riskScore += 2;
+    riskScore += Math.min(caesarScore, 4);
+
+    output.innerHTML =
+`Username: ${user.name}
+Display Name: ${user.displayName}
+
+Indicators:
+• Keywords: ${keywordHits.length ? keywordHits.join(", ") : "None"}
+• Morse-like text: ${morseFlag ? "Yes" : "No"}
+• Caesar obfuscation score: ${caesarScore}
+
+Risk Score: ${riskScore}
+
+${riskScore >= 4
+  ? "⚠️ Manual review suggested"
+  : "✅ Low signal"}
+
+Note: Signals only. Not proof. Do not publish results.`;
+
+  } catch (err) {
+    output.textContent =
+`Error:
+${err.message}
+
+If this happens on mobile, Roblox may be blocking browser requests (CORS).`;
+  }
+}
+</script>
+
+</body>
+</html>
